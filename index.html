@@ -188,7 +188,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
   <h1>Mere</h1>
   <p>A pond you play. Drop a pebble and its ripple rings every lantern it reaches.</p>
   <button class="begin" id="begin">Wake the water</button>
-  <small>Sound on. On iPhone, switch off silent mode.</small>
+  <small>Best with the volume up, or with headphones.</small>
 </div>
 
 <script>
@@ -271,9 +271,41 @@ function impulse(sec, decay){
   }
   return b;
 }
+// iPhone mutes web audio when the ring switch is on silent. Ask for a media-playback session,
+// and where that is not offered, keep a silent media element playing, which has the same effect.
+let silentEl = null;
+function unmute(){
+  try{ if(navigator.audioSession){ navigator.audioSession.type = 'playback'; return; } }catch(e){}
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform||''));
+  if(!ios) return;
+  try{
+    if(!silentEl){
+      const n = 2000, b = new Uint8Array(44+n), v = new DataView(b.buffer), w = (o,t) => { for(let i=0;i<t.length;i++) b[o+i] = t.charCodeAt(i); };
+      w(0,'RIFF'); v.setUint32(4,36+n,true); w(8,'WAVEfmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+      v.setUint32(24,8000,true); v.setUint32(28,8000,true); v.setUint16(32,1,true); v.setUint16(34,8,true); w(36,'data'); v.setUint32(40,n,true); b.fill(128,44);
+      silentEl = new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));
+      silentEl.loop = true; silentEl.setAttribute('playsinline','');
+    }
+    const pr = silentEl.play(); if(pr && pr.catch) pr.catch(() => {});
+  }catch(e){}
+}
+// iPhone only lets sound (re)start from a finished tap, so listen for those everywhere.
+let warned = false;
+function wake(){
+  if(!ac || ac.state === 'running') return;
+  unmute();
+  const pr = ac.resume(); if(pr && pr.catch) pr.catch(() => {});
+}
+['touchend','pointerup','click','keydown'].forEach(ev => document.addEventListener(ev, wake, true));
 function initAudio(){
+  unmute();
   const AC = window.AudioContext || window.webkitAudioContext;
   ac = new AC();
+  ac.onstatechange = () => {
+    if(!started) return;
+    if(ac.state === 'running') warned = false;
+    else if(!warned && !document.hidden){ warned = true; say('The sound is paused. Tap anywhere to bring it back.', 6000); }
+  };
   const comp = ac.createDynamicsCompressor();
   comp.threshold.value=-20; comp.knee.value=18; comp.ratio.value=5; comp.attack.value=.004; comp.release.value=.3;
   const master = ac.createGain(); master.gain.value=.9;
@@ -880,7 +912,7 @@ $('begin').addEventListener('click', () => {
   started = true; calmUntil = wall()+3;
   const t = now(); springs.forEach((s,k) => { s.next = t+.5+k*beat(); }); lanterns.forEach(l => { l.last = -1; });
   $('intro').classList.add('off'); $('top').classList.remove('hid'); $('tools').classList.remove('hid');
-  setTimeout(() => say(ok ? HINTS.drop : 'This browser blocked the sound, but the water still moves.', 5200), 900);
+  setTimeout(() => say(!ok ? 'This browser blocked the sound, but the water still moves.' : ac.state !== 'running' ? 'The sound has not started yet. Tap anywhere to wake it.' : HINTS.drop, 5200), 900);
 });
 
 /* ---------- go ---------- */
