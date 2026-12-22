@@ -35,6 +35,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .caus{position:absolute;left:0;top:0;width:calc(50% + 128px);height:calc(50% + 128px);transform-origin:0 0;transform:scale(2);pointer-events:none;will-change:transform}
 #causA{background-size:128px 128px;opacity:.15;animation:causA 46s linear infinite}
 @keyframes causA{from{transform:scale(2) translate3d(0,0,0)}to{transform:scale(2) translate3d(-128px,-128px,0)}}
+#water{display:none;pointer-events:none}
+body.gl #water{display:block}
+body.gl #bgs,body.gl .caus{display:none}
 #decor{pointer-events:none}
 #pads{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #pads canvas{inset:auto;pointer-events:none;will-change:transform;animation:sway 20s ease-in-out infinite}
@@ -108,12 +111,16 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radiu
   box-shadow:0 0 44px -6px var(--accent)}
 .chrome{transition:opacity .9s}
 .chrome.hid{opacity:0;pointer-events:none}
+.chrome.quiet{opacity:.2}
+.chrome.quiet:focus-within{opacity:1}
+@media (hover:hover){.chrome.quiet:hover{opacity:1}}
 @media (max-width:350px){.tool{min-width:68px;padding:0 6px}}
 @media (prefers-reduced-motion:reduce){.bg.on i,.caus,#pads canvas{animation:none}.sheet,.caption,.intro,.bg{transition:none}}
 </style>
 </head>
 <body>
 <div id="bgs"></div>
+<canvas id="water" aria-hidden="true"></canvas>
 <div class="caus" id="causA"></div>
 <canvas id="decor" aria-hidden="true"></canvas>
 <div id="pads" aria-hidden="true"></div>
@@ -221,7 +228,7 @@ const MOODS = [
   {name:'Bronze', desc:'C sharp pelog, gamelan', root:49, scale:[0,1,3,7,8], timbre:'gamelan',
    bg:['#07070b','#1c1a2c','#3a3440'], glow:'#d4b060', ripple:'#efe4c8', pal:['#e8c46a','#c9a0a0','#f2e2a8','#9fb8c8','#d89a5a']},
 ];
-MOODS.forEach(m => { m.ripc = hex(m.ripple); m.palc = m.pal.map(hex); });
+MOODS.forEach(m => { m.ripc = hex(m.ripple); m.palc = m.pal.map(hex); m.bgc = m.bg.map(hex); m.glowc = hex(m.glow); });
 /* h: harmonics of the body (one oscillator). x: extra inharmonic partials [ratio, gain, decay]. */
 const TIMBRES = {
   glass:  {att:.004, decay:.9,  rev:.55, del:.22, h:[1,.2,.1,0,.03],                 x:[[5.4,.06,.12]]},
@@ -453,16 +460,39 @@ function step(t){
 }
 
 /* ---------- koi ---------- */
-const KW = [4.5,7,8,7.6,6.4,4.8,3.2,2,1.2], SEG = 7, KN = KW.length;
-const KPAT = [
-  {base:'#f6efe6', fin:'#fbf3ea', spots:[[1,'#ff5a1f',.3],[3,'#ff5a1f',-.3],[4,'#ff6a2a',.15],[6,'#ff5a1f',0]]},
-  {base:'#ffb22a', fin:'#ffd27a', spots:[[2,'#ffe08a',0],[4,'#ffe08a',0],[6,'#ffe08a',0]]},
-  {base:'#26222e', fin:'#4a4452', spots:[[1,'#ff5a1f',-.3],[2,'#f6efe6',.35],[4,'#ff5a1f',.25],[5,'#f6efe6',-.3]]},
-];
+const KW = [4.2,6.6,7.8,8.2,8,7.3,6.3,5.1,3.9,2.8,1.9,1.2], SEG = 5.2, KN = KW.length;
 const KP = new Float32Array(KN*4+4), KC = new Float32Array(KN*4);
+// eight koi varieties; the markings on each fish are dealt at random, so no two are alike
+// look-alike varieties share a group; a new fish is drawn at random from groups not already in the pond
+const KGROUP = [0,1,2,0,0,3,4,5,6,7];
+function pickVariety(){
+  const have = new Set(kois.map(k => k.v.group)), all = KGROUP.map((g,n) => n);
+  let pool = all.filter(n => !have.has(KGROUP[n]));
+  if(!pool.length){ const used = new Set(kois.map(k => k.v.n)); pool = all.filter(n => !used.has(n)); }
+  if(!pool.length) pool = all;
+  return pool[Math.random()*pool.length|0];
+}
+function variety(n){
+  const r = Math.random, spots = [], RED = '#e5432a', ORG = '#ff7d22', WHT = '#f8f2ea', BLK = '#1d1b22';
+  const blot = (col,count,i0,i1,r0,r1,side) => { for(let j=0;j<count;j++) spots.push({i:i0+(r()*(i1-i0+1)|0), lat:side ? (j%2 ? 1.5 : -1.5) : (r()-.5)*1.6, r:r0+r()*(r1-r0), col}); };
+  let base = WHT, fin = '#fff7ef';
+  switch(n){
+    case 0: blot(RED,3+(r()*3|0),1,9,4,7.5); break;                                               // kohaku
+    case 1: base = '#ffb22a'; fin = '#ffe2a0'; blot('#ffd87a',3,2,8,2.5,4); break;                // ogon
+    case 2: base = BLK; fin = '#4a4654'; blot(RED,3,1,9,4,7); blot(WHT,3,1,10,3,5.5); break;      // showa
+    case 3: fin = '#ffffff'; spots.push({i:1,lat:0,r:3.7,col:RED}); break;                        // tancho
+    case 4: blot(RED,3,1,8,4,7); blot(BLK,4,2,10,1.4,2.8); break;                                 // sanke
+    case 5: base = '#86a3c2'; fin = '#ffa55c'; blot('#516f93',7,1,10,2,3.4); blot(ORG,6,2,7,2.6,3.4,1); break;   // asagi
+    case 6: base = ORG; fin = '#ffb877'; blot(BLK,4,1,10,3.5,6.5); break;                         // hi utsuri
+    case 7: base = '#ffd95e'; fin = '#fff1b5'; blot(BLK,5,2,10,1.3,2.6); break;                   // ki bekko
+    case 8: base = '#eef1f5'; fin = '#ffffff'; blot('#ffffff',3,2,8,2.5,4); break;                // platinum
+    default: base = '#9a6a3c'; fin = '#c89a64'; blot('#7c5230',5,1,10,2,3.6);                     // chagoi
+  }
+  return {n, group:KGROUP[n], base, fin, finc:hex(fin), spots, long:r() < .35 ? 1 : 0};
+}
 function addKoi(x,y){
-  const a = Math.random()*TAU, k = {x, y, a, boost:0, wob:Math.random()*TAU, ph:Math.random()*TAU, tx:x, ty:y, tt:0, born:wall(),
-    pat:KPAT[kois.length%KPAT.length], size:.9+Math.random()*.35, wake:Math.random(), sp:[]};
+  const a = Math.random()*TAU, size = .8+Math.random()*.55, k = {x, y, a, boost:0, wob:Math.random()*TAU, ph:Math.random()*TAU, tx:x, ty:y, tt:0, born:wall(),
+    v:variety(pickVariety()), size, spd:1.18-(size-.8)*.5, wake:Math.random(), sp:[]};
   for(let i=0;i<KN;i++) k.sp.push({x:x-Math.cos(a)*i*SEG, y:y-Math.sin(a)*i*SEG});
   kois.push(k); return k;
 }
@@ -476,8 +506,8 @@ function swim(k, dt, w){
   let diff = Math.atan2(k.ty-k.y, k.tx-k.x)-k.a; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
   k.a += (clamp(diff,-1,1)*1.5 + Math.sin(w*.7+k.ph)*.55)*dt;
   k.boost *= Math.exp(-dt*1.6);
-  const v = minD*.085*(1+k.boost*3.5), s = k.size*kscale, sp = k.sp;
-  k.wob += dt*(3.2+k.boost*9);
+  const v = minD*.085*k.spd*(1+k.boost*3.5), s = k.size*kscale, sp = k.sp;
+  k.wob += dt*(3.2*k.spd+k.boost*9);
   k.x += Math.cos(k.a)*v*dt; k.y += Math.sin(k.a)*v*dt;
   sp[0].x = k.x; sp[0].y = k.y;
   for(let i=1;i<KN;i++){
@@ -489,54 +519,71 @@ function swim(k, dt, w){
     if(dx*dx+dy*dy < 700 && w-l.kt > 2.2){ l.kt = w; ring(l,.75,false); k.tt = 0; }
   }
   k.wake += dt;
-  if(k.wake > 1.4){ k.wake = 0; addRipple(sp[2].x, sp[2].y, now(), .2, 2, minD*.07, false, null, null); }
+  if(k.wake > 1.4){ k.wake = 0; addRipple(sp[3].x, sp[3].y, now(), .2, 2, minD*.07, false, null, null); }
 }
-function koiBody(){
-  const n = KN*2+2; let ax = KP[n*2-2], ay = KP[n*2-1];
+function koiPath(){
+  const n = KN*2+2, ax = KP[n*2-2], ay = KP[n*2-1];
   ctx.beginPath(); ctx.moveTo((ax+KP[0])/2, (ay+KP[1])/2);
   for(let i=0;i<n;i++){
     const x = KP[i*2], y = KP[i*2+1], j = (i+1)%n;
     ctx.quadraticCurveTo(x, y, (x+KP[j*2])/2, (y+KP[j*2+1])/2);
   }
+}
+// a soft translucent fin: a leaf from (bx,by) out along angle a, fading toward its edge
+function fin(bx, by, a, len, wide, c, alpha){
+  const ex = bx+Math.cos(a)*len, ey = by+Math.sin(a)*len, g = ctx.createLinearGradient(bx,by,ex,ey);
+  g.addColorStop(0,rgba(c,alpha)); g.addColorStop(1,rgba(c,alpha*.18));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(bx,by);
+  ctx.quadraticCurveTo(bx+Math.cos(a-wide)*len*.62, by+Math.sin(a-wide)*len*.62, ex, ey);
+  ctx.quadraticCurveTo(bx+Math.cos(a+wide)*len*.62, by+Math.sin(a+wide)*len*.62, bx, by);
   ctx.fill();
 }
 function drawKoi(k, w){
-  const s = k.size*kscale, sp = k.sp, grow = clamp((w-k.born)/.7,0,1), P = k.pat;
+  const s = k.size*kscale, sp = k.sp, grow = clamp((w-k.born)/.7,0,1), V = k.v, lg = 1+V.long*.55;
   let ta = k.a;
   for(let i=0;i<KN;i++){
     const a = i ? Math.atan2(sp[i-1].y-sp[i].y, sp[i-1].x-sp[i].x) : k.a, nx = -Math.sin(a), ny = Math.cos(a);
-    const off = Math.sin(k.wob-i*.75)*i*.42*s, px = sp[i].x+nx*off, py = sp[i].y+ny*off, hw = KW[i]*s;
+    const off = Math.sin(k.wob-i*.55)*i*.3*s, px = sp[i].x+nx*off, py = sp[i].y+ny*off, hw = KW[i]*s;
     KC[i*4] = px; KC[i*4+1] = py; KC[i*4+2] = nx; KC[i*4+3] = ny;
     KP[(1+i)*2] = px+nx*hw; KP[(1+i)*2+1] = py+ny*hw;
     KP[(KN*2+1-i)*2] = px-nx*hw; KP[(KN*2+1-i)*2+1] = py-ny*hw;
     ta = a;
   }
-  KP[0] = KC[0]+Math.cos(k.a)*5.5*s; KP[1] = KC[1]+Math.sin(k.a)*5.5*s;
+  KP[0] = KC[0]+Math.cos(k.a)*5.2*s; KP[1] = KC[1]+Math.sin(k.a)*5.2*s;
   const e = (KN-1)*4, tx = KC[e], ty = KC[e+1];
-  KP[(KN+1)*2] = tx-Math.cos(ta)*3*s; KP[(KN+1)*2+1] = ty-Math.sin(ta)*3*s;
+  KP[(KN+1)*2] = tx-Math.cos(ta)*2*s; KP[(KN+1)*2+1] = ty-Math.sin(ta)*2*s;
+  const seg = i => Math.atan2(-KC[i*4+2], KC[i*4+3]);
   // shadow on the pond bed
-  ctx.globalAlpha = .24*grow; ctx.fillStyle = '#000';
-  ctx.translate(5*s, 8*s); koiBody(); ctx.translate(-5*s, -8*s);
-  // fins
-  ctx.globalAlpha = .62*grow; ctx.fillStyle = P.fin;
-  const fa = ta+Math.PI+Math.sin(k.wob-6.5)*.5, c = (a,r) => { fx = tx+Math.cos(a)*r*s; fy = ty+Math.sin(a)*r*s; };
-  let fx = 0, fy = 0;
-  ctx.beginPath(); ctx.moveTo(tx,ty);
-  c(fa-.6,9); const q1x = fx, q1y = fy; c(fa-.4,18); ctx.quadraticCurveTo(q1x,q1y,fx,fy);
-  c(fa,11); ctx.lineTo(fx,fy); c(fa+.4,18); ctx.lineTo(fx,fy);
-  c(fa+.6,9); ctx.quadraticCurveTo(fx,fy,tx,ty); ctx.fill();
-  const pa = Math.atan2(-KC[10], KC[11]), flap = Math.sin(k.wob*.8)*.2;
+  ctx.globalAlpha = .22*grow; ctx.fillStyle = '#000';
+  ctx.translate(5*s, 8*s); koiPath(); ctx.fill(); ctx.translate(-5*s, -8*s);
+  ctx.globalAlpha = grow;
+  // tail: two trailing lobes that lag behind the body's sway
+  const fa = ta+Math.PI+Math.sin(k.wob-KN*.55-.9)*.55, tl = 15*s*lg;
+  fin(tx, ty, fa-.34, tl, .5, V.finc, .8); fin(tx, ty, fa+.34, tl, .5, V.finc, .8); fin(tx, ty, fa, tl*.6, .4, V.finc, .5);
+  // pectoral and pelvic fins
+  const flap = Math.sin(k.wob*.8)*.22;
   for(let sd=-1;sd<=1;sd+=2){
-    const fd = pa+Math.PI-sd*(1+flap), bx = KC[8]+KC[10]*sd*KW[2]*s*.8, by = KC[9]+KC[11]*sd*KW[2]*s*.8;
-    ctx.beginPath(); ctx.ellipse(bx+Math.cos(fd)*5*s, by+Math.sin(fd)*5*s, 7*s, 3*s, fd, 0, TAU); ctx.fill();
+    let i = 3, a = seg(i)+Math.PI-sd*(1.02+flap);
+    fin(KC[i*4]+KC[i*4+2]*sd*KW[i]*s*.8, KC[i*4+1]+KC[i*4+3]*sd*KW[i]*s*.8, a, 11*s*lg, .55, V.finc, .75);
+    i = 7; a = seg(i)+Math.PI-sd*(.8-flap);
+    fin(KC[i*4]+KC[i*4+2]*sd*KW[i]*s*.8, KC[i*4+1]+KC[i*4+3]*sd*KW[i]*s*.8, a, 6*s*lg, .5, V.finc, .6);
   }
-  // body and markings
-  ctx.globalAlpha = .93*grow; ctx.fillStyle = P.base; koiBody();
-  for(const [i,col,lat] of P.spots){
-    const hw = KW[i]*s;
-    ctx.fillStyle = col; ctx.beginPath();
-    ctx.arc(KC[i*4]+KC[i*4+2]*lat*hw*.4, KC[i*4+1]+KC[i*4+3]*lat*hw*.4, hw*.68, 0, TAU); ctx.fill();
+  // body, with markings kept inside its outline
+  ctx.save(); koiPath(); ctx.fillStyle = V.base; ctx.fill(); ctx.clip();
+  for(const m of V.spots){
+    const i = m.i, hw = KW[i]*s;
+    ctx.fillStyle = m.col; ctx.beginPath();
+    ctx.ellipse(KC[i*4]+KC[i*4+2]*m.lat*hw*.5, KC[i*4+1]+KC[i*4+3]*m.lat*hw*.5, m.r*s*1.25, m.r*s*.92, seg(i), 0, TAU); ctx.fill();
   }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = 2.6*s; koiPath(); ctx.stroke();                 // rounded edge
+  ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 2*s; ctx.beginPath();                    // sheen along the back
+  ctx.moveTo(KC[4], KC[5]); for(let i=2;i<KN-2;i++) ctx.lineTo(KC[i*4], KC[i*4+1]); ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = rgba(V.finc,.55); ctx.lineWidth = 1.3*s; ctx.lineCap = 'round'; ctx.beginPath();   // dorsal fin
+  ctx.moveTo(KC[16], KC[17]); for(let i=5;i<9;i++) ctx.lineTo(KC[i*4], KC[i*4+1]); ctx.stroke();
+  ctx.fillStyle = 'rgba(18,16,24,.85)';                                                               // eyes
+  for(let sd=-1;sd<=1;sd+=2){ ctx.beginPath(); ctx.arc(KC[0]+KC[2]*sd*KW[0]*s*.78+Math.cos(k.a)*1.6*s, KC[1]+KC[3]*sd*KW[0]*s*.78+Math.sin(k.a)*1.6*s, .95*s, 0, TAU); ctx.fill(); }
 }
 function burst(x, y, col, n){
   for(let i=0;i<n && sparks.length<130;i++){
@@ -552,11 +599,24 @@ function drawDecor(){
   d.width = Math.round(W*r); d.height = Math.round(H*r); g.setTransform(r,0,0,r,0,0);
   const vg = g.createRadialGradient(W/2,H*.48,minD*.35,W/2,H*.5,Math.hypot(W,H)*.62);
   vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,.5)'); g.fillStyle = vg; g.fillRect(0,0,W,H);
+  let bg = null;
+  if(glOK){ bedCv.width = W; bedCv.height = H; bg = bedCv.getContext('2d'); }
+  const b = bg || g;
   for(let i=0;i<34;i++){                                   // pebbles on the bed
-    const x = R()*W, y = R()*H, rad = (12+R()*30)*u, gr = g.createRadialGradient(x,y,0,x,y,rad);
+    const x = R()*W, y = R()*H, rad = (12+R()*30)*u, gr = b.createRadialGradient(x,y,0,x,y,rad);
     gr.addColorStop(0,'rgba(0,0,0,.22)'); gr.addColorStop(.7,'rgba(0,0,0,.13)'); gr.addColorStop(1,'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.beginPath(); g.ellipse(x,y,rad,rad*(.6+R()*.3),R()*3,0,TAU); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.035)'; g.beginPath(); g.ellipse(x-rad*.2,y-rad*.2,rad*.42,rad*.22,-.5,0,TAU); g.fill();
+    b.fillStyle = gr; b.beginPath(); b.ellipse(x,y,rad,rad*(.6+R()*.3),R()*3,0,TAU); b.fill();
+    b.fillStyle = 'rgba(255,255,255,.035)'; b.beginPath(); b.ellipse(x-rad*.2,y-rad*.2,rad*.42,rad*.22,-.5,0,TAU); b.fill();
+  }
+  if(bg){                                                  // smaller stones in the shallows near the bank
+    const R2 = rng(29);
+    for(let i=0;i<120;i++){
+      const k = R2()*4|0, t = R2(), q = (8+R2()*R2()*120)*u, x = k===0 ? t*W : k===1 ? W-q : k===2 ? t*W : q, y = k===0 ? q : k===1 ? t*H : k===2 ? H-q : t*H, rad = (2.5+R2()*6)*u;
+      bg.fillStyle = R2() < .5 ? `rgba(255,255,255,${.03+R2()*.06})` : `rgba(0,0,0,${.1+R2()*.14})`;
+      bg.beginPath(); bg.ellipse(x,y,rad,rad*(.6+R2()*.35),R2()*3,0,TAU); bg.fill();
+    }
+    gl.bindTexture(gl.TEXTURE_2D, glTex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bedCv);
   }
   const stone = (x,y) => {                                 // the bank
     const rx = (26+R()*20)*u, ry = rx*(.62+R()*.3), v = 30+R()*22|0;
@@ -616,6 +676,117 @@ function caustic(n){
   g.putImageData(im,0,0); return c.toDataURL();
 }
 
+/* ---------- water: one small WebGL layer draws the pond bed, moving caustics, and the bending of both under ripples ---------- */
+let gl = null, glOK = false, glTex = null, bedCv = null, glS = 1, waterInit = false;
+const glU = {}, bgCur = [[0,0,0],[0,0,0],[0,0,0]], glowCur = [0,0,0], RPB = new Float32Array(64);
+const FRAG = `precision highp float;
+uniform vec2 R; uniform float T,S; uniform vec3 C0,C1,C2,G; uniform vec4 RP[16]; uniform sampler2D BED,NRM;
+float caus(vec2 uv,float time){
+  vec2 p=uv*6.28318-250.0; vec2 i=p; float c=1.0;
+  for(int n=0;n<4;n++){ float t=time*(1.0-(3.5/float(n+1)));
+    i=p+vec2(cos(t-i.x)+sin(t+i.y),sin(t-i.y)+cos(t+i.x));
+    c+=1.0/length(vec2(p.x/(sin(i.x+t)/.005),p.y/(cos(i.y+t)/.005))); }
+  c/=4.0; c=1.17-pow(c,1.4); return max(pow(abs(c),8.0)-.3,0.)*1.5;
+}
+float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y); }
+// bend the pattern by slow, non-repeating noise so no patch of water matches another
+vec2 bend(vec2 u,float a,float o){
+  u=mat2(cos(a),sin(a),-sin(a),cos(a))*u;
+  u+=.3*vec2(sin(u.y*1.37+T*.05+o)+sin(u.x*.61+1.3),sin(u.x*1.13-T*.04)+sin(u.y*.47+2.1+o));
+  return u+1.1*(vec2(vn(u*.55+o+T*.012),vn(u*.55+17.3+o-T*.01))-.5);
+}
+// surface wavelets: one small normal map read four times at mismatched scales and drift speeds
+vec2 wav(vec2 uv){
+  vec4 s=texture2D(NRM,uv/263.+vec2(T/17.,T/29.))+texture2D(NRM,uv/171.-vec2(T/-19.,T/31.))
+        +texture2D(NRM,uv/907.+vec2(T/101.,T/97.))+texture2D(NRM,uv/611.-vec2(T/109.,T/-113.));
+  return s.xy*.5-1.;
+}
+void main(){
+  vec2 p=vec2(gl_FragCoord.x,R.y*S-gl_FragCoord.y)/S;
+  vec2 d=vec2(0.); float h=0.;
+  for(int k=0;k<16;k++){ vec4 r=RP[k]; if(r.w<=0.) continue;
+    vec2 q=p-r.xy; float l=length(q)+.001, x=l-r.z, wv=sin(x*.3)*exp(-x*x/260.)*r.w; d+=q/l*wv; h+=wv; }
+  vec3 n=normalize(vec3(wav(p)*1.5+d*.7,1.));
+  vec2 pr=p+n.xy*16.+d*7.;
+  float y=p.y/R.y, m=min(R.x,R.y);
+  vec3 col=mix(C0,C1,smoothstep(0.,.55,y)); col=mix(col,C2,smoothstep(.55,1.,y));
+  for(int k=0;k<3;k++){ float f=float(k);
+    vec2 q=p-vec2(R.x*(.5+.38*sin(T*.05+f*2.1)),R.y*(.55+.32*cos(T*.04+f*1.7))); float rr=max(R.x,R.y)*.4;
+    col+=G*.07*exp(-dot(q,q)/(rr*rr)); }
+  float sh=smoothstep(.27,.5,max(abs(p.x/R.x-.5),abs(y-.5)));
+  col=mix(col,col*1.18+G*.02,sh*.6);
+  vec4 bed=texture2D(BED,pr/R); col=col*(1.-bed.a)+bed.rgb;
+  float c=caus(bend(pr/(m*.44),.6,0.),T*.32)+.55*caus(bend(pr/(m*.27),-1.1,5.),T*.26+4.);
+  c*=.45+1.1*vn(pr/(m*.8)+vec2(T*.02,-T*.015));
+  vec3 lc=mix(G,vec3(1.),.65);
+  col+=lc*c*(.05+.04*sh);
+  vec3 L=normalize(vec3(-.4,-.5,.77));
+  col*=1.+.45*dot(n.xy,L.xy);                                   // light and shade on the wavelets
+  col=mix(col,mix(C1,lc,.35),min((.02+.98*pow(1.-n.z,5.))*5.,.5)); // a little sky in the steeper faces
+  col+=mix(lc,vec3(1.),.3)*pow(max(reflect(-L,n).z,0.),170.)*.3; // glints
+  col+=lc*max(h,0.)*.10; col-=max(-h,0.)*.04;
+  col*=1.+.05*sin(p.x*.011+T*.21)*sin(p.y*.013-T*.17);
+  gl_FragColor=vec4(col,1.);
+}`;
+function initWater(){
+  try{
+    const c = $('water');
+    gl = c.getContext('webgl', {alpha:false, antialias:false, depth:false, stencil:false, powerPreference:'low-power'});
+    if(!gl) return;
+    const hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+    if(!hp || hp.precision < 20){ gl = null; return; }
+    const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x);
+      if(!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('link');
+    gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    for(const n of ['R','T','S','C0','C1','C2','G','BED']) glU[n] = gl.getUniformLocation(pr, n);
+    glU.RP = gl.getUniformLocation(pr, 'RP[0]');
+    glTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.uniform1i(glU.BED, 0);
+    {                                                           // build the wavelet normal map once
+      const n = 256, R = rng(5), wv = [], gx = new Float32Array(n*n), gy = new Float32Array(n*n), px = new Uint8Array(n*n*4);
+      for(let k=0;k<34;k++){ let kx = 0, ky = 0; while(!kx && !ky){ kx = (R()*23|0)-11; ky = (R()*23|0)-11; } wv.push([kx, ky, R()*TAU, 1/Math.pow(Math.hypot(kx,ky),1.1)]); }
+      let sum = 0;
+      for(let y=0;y<n;y++) for(let x=0;x<n;x++){
+        let a = 0, b = 0;
+        for(const [kx,ky,ph,am] of wv){ const sn = -am*Math.sin(TAU*(kx*x+ky*y)/n+ph); a += sn*kx; b += sn*ky; }
+        gx[y*n+x] = a; gy[y*n+x] = b; sum += a*a+b*b;
+      }
+      const sc = .3/Math.sqrt(sum/(2*n*n));
+      for(let i=0;i<n*n;i++){ px[i*4] = clamp(128+gx[i]*sc*127,0,255); px[i*4+1] = clamp(128+gy[i]*sc*127,0,255); px[i*4+2] = 255; px[i*4+3] = 255; }
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.uniform1i(gl.getUniformLocation(pr, 'NRM'), 1); gl.activeTexture(gl.TEXTURE0);
+    }
+    bedCv = document.createElement('canvas');
+    c.addEventListener('webglcontextlost', e => { e.preventDefault(); glOK = false; document.body.classList.remove('gl'); });   // fall back to the plain water
+    glOK = true; document.body.classList.add('gl');
+  }catch(e){ gl = null; glOK = false; }
+}
+function drawWater(w, dt){
+  const k = waterInit ? 1-Math.exp(-dt*2.2) : 1; waterInit = true;
+  for(let a=0;a<3;a++){ for(let b=0;b<3;b++) bgCur[a][b] += (mood.bgc[a][b]/255-bgCur[a][b])*k; glowCur[a] += (mood.glowc[a]/255-glowCur[a])*k; }
+  let n = 0; RPB.fill(0);
+  for(const r of ripples){
+    if(n >= 16) break; if(!(r.a > .02) || r.gen > 1) continue;
+    RPB[n*4] = r.x; RPB[n*4+1] = r.y; RPB[n*4+2] = r.rad; RPB[n*4+3] = r.a*(r.gen ? .5 : 1); n++;
+  }
+  gl.uniform2f(glU.R, W, H); gl.uniform1f(glU.T, reduced ? 23 : (w%900)+23); gl.uniform1f(glU.S, glS);
+  gl.uniform3fv(glU.C0, bgCur[0]); gl.uniform3fv(glU.C1, bgCur[1]); gl.uniform3fv(glU.C2, bgCur[2]); gl.uniform3fv(glU.G, glowCur);
+  gl.uniform4fv(glU.RP, RPB);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
 /* ---------- drawing ---------- */
 const sprites = new Map();
 function sprite(color){
@@ -637,6 +808,7 @@ function resize(){
   cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
   top = Math.min(96, H*.16); bot = Math.max(top+120, H - Math.min(150, H*.24));
   kscale = clamp(minD/420,1,1.5);
+  if(glOK){ const c = $('water'); glS = DPR >= 2 ? 1.25 : 1; c.width = Math.round(W*glS); c.height = Math.round(H*glS); glS = c.height/H; gl.viewport(0,0,c.width,c.height); }
 }
 const motes = Array.from({length:30}, () => ({x:Math.random(), y:Math.random(), r:1+Math.random()*2, s:.004+Math.random()*.01, ph:Math.random()*TAU}));
 
@@ -659,6 +831,7 @@ function frame(){
   }
   const t = now();
   step(t);
+  if(glOK) drawWater(w, dt);
 
   ctx.setTransform(DPR,0,0,DPR,0,0);
   ctx.globalCompositeOperation = 'source-over';
@@ -694,20 +867,28 @@ function frame(){
   // koi, under the surface
   for(const k of kois){ swim(k, dt, w); drawKoi(k, w); }
 
-  // ripples
-  ctx.globalCompositeOperation = 'lighter';
+  // ripples: a dark trough follows each bright crest
+  ctx.strokeStyle = '#000';
   for(let k=ripples.length-1;k>=0;k--){
     const r = ripples[k], rad = r.v*(t-r.t0);
-    if(rad <= 0) continue;
+    if(rad <= 0){ r.a = 0; continue; }
     if(rad > r.R){ ripples.splice(k,1); continue; }
-    const a = r.e0*Math.pow(1-rad/r.R,1.4);
-    if(a < .012) continue;
+    r.rad = rad; r.a = r.e0*Math.pow(1-rad/r.R,1.4);
+    if(r.gen || r.a < .03 || rad < 9) continue;
+    ctx.globalAlpha = r.a*.26; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(r.x,r.y,rad-7,0,TAU); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for(const r of ripples){
+    const a = r.a, rad = r.rad; if(!(a >= .012)) continue;
     ctx.strokeStyle = r.col || mood.ripple;
-    const rings = r.gen ? 2 : 3, gap = r.gen ? 5 : 10;
-    for(let j=0;j<rings;j++){
-      const rr = rad - j*gap; if(rr <= 0) break;
-      ctx.globalAlpha = a*(.6-j*.19); ctx.lineWidth = (r.gen ? 1.2 : 1.8)-j*.4;
-      ctx.beginPath(); ctx.arc(r.x,r.y,rr,0,TAU); ctx.stroke();
+    if(r.gen){
+      ctx.globalAlpha = a*.6; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(r.x,r.y,rad,0,TAU); ctx.stroke();
+      if(rad > 5){ ctx.globalAlpha = a*.4; ctx.lineWidth = .8; ctx.beginPath(); ctx.arc(r.x,r.y,rad-5,0,TAU); ctx.stroke(); }
+    } else {
+      ctx.globalAlpha = a*.1; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(r.x,r.y,rad+1,0,TAU); ctx.stroke();            // swell
+      ctx.globalAlpha = a*.8; ctx.lineWidth = 1.9; ctx.beginPath(); ctx.arc(r.x,r.y,rad,0,TAU); ctx.stroke();             // crest
+      if(rad > 16){ ctx.globalAlpha = a*.26; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(r.x,r.y,rad-15,0,TAU); ctx.stroke(); }
     }
   }
 
@@ -855,7 +1036,7 @@ function say(text, ms){
 const HINTS = {drop:'Tap the water. Drag to skim a trail.', lantern:'Set a lantern afloat. Higher sings higher.',
   spring:'Plant a spring. Tap it to change its pulse.', koi:'Tap the water to release a koi. Hold one to lift it out.'};
 function setTool(name){
-  tool = name;
+  tool = name; stir();
   document.querySelectorAll('.tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === name)));
   say(HINTS[name]);
 }
@@ -874,6 +1055,16 @@ MOODS.forEach((m,k) => {
   b.addEventListener('click', () => { moodI = k; applyMood(true); save(); sheet(null); });
   $('moods').appendChild(b); m.btn = b;
 });
+let quietT = 0;
+// the controls step back while you play and return when touched
+function stir(){
+  $('top').classList.remove('quiet'); $('tools').classList.remove('quiet'); clearTimeout(quietT);
+  quietT = setTimeout(() => {
+    if(!started || $('scrim').classList.contains('on')) return stir();
+    $('top').classList.add('quiet'); $('tools').classList.add('quiet');
+  }, 6000);
+}
+['top','tools','sheet','moodSheet','scrim'].forEach(id => $(id).addEventListener('pointerdown', stir, true));
 function applyMood(announce){
   mood = MOODS[moodI];
   document.documentElement.style.setProperty('--accent', mood.pal[0]);
@@ -883,6 +1074,7 @@ function applyMood(announce){
   if(announce) say(`${mood.name}. ${mood.desc}.`, 3600);
 }
 function sheet(id){
+  stir();
   ['sheet','moodSheet'].forEach(s => { $(s).classList.toggle('on', s === id); $(s).setAttribute('aria-hidden', String(s !== id)); });
   $('scrim').classList.toggle('on', !!id);
 }
@@ -912,13 +1104,14 @@ $('begin').addEventListener('click', () => {
   let ok = true;
   try{ initAudio(); const p = ac.resume(); if(p && p.catch) p.catch(() => {}); }catch(err){ ok = false; ac = null; }
   ripples = []; hits = [];
-  started = true; calmUntil = wall()+3;
+  started = true; calmUntil = wall()+3; stir();
   const t = now(); springs.forEach((s,k) => { s.next = t+.5+k*beat(); }); lanterns.forEach(l => { l.last = -1; });
   $('intro').classList.add('off'); $('top').classList.remove('hid'); $('tools').classList.remove('hid');
   setTimeout(() => say(!ok ? 'This browser blocked the sound, but the water still moves.' : ac.state !== 'running' ? 'The sound has not started yet. Tap anywhere to wake it.' : HINTS.drop, 5200), 900);
 });
 
 /* ---------- go ---------- */
+initWater();
 resize();
 restore();
 $('flow').value = flow; $('echo').setAttribute('aria-pressed', String(echoes)); $('drone').setAttribute('aria-pressed', String(droneOn));
